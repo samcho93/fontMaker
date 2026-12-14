@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>손글씨 폰트 메이커 — 내 글씨를 Word·Windows·한글(HWP) 폰트로</title>
+<meta name="description" content="손글씨를 쓰거나 사진으로 올리면 Word, Windows, 한글(HWP)에서 쓸 수 있는 TTF/OTF/WOFF 폰트를 브라우저에서 바로 만들어 줍니다.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%231d2a44'/><text x='32' y='46' font-size='40' text-anchor='middle' fill='%23fff8ea'>글</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="seal">글</span><div><h1>손글씨 폰트 메이커</h1><p>내 글씨를 Word · Windows · 한글(HWP) 폰트로</p></div></div>
+  <div class="proj">
+    <button id="btnExport" class="ghost" title="작업 내용을 파일로 저장">작업 내보내기</button>
+    <label class="btn ghost" title="저장한 작업 파일 열기">작업 불러오기<input id="fileImport" type="file" accept=".json" hidden></label>
+    <button id="btnReset" class="ghost danger">초기화</button>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="sets" class="on"><b>①</b> 글자 선택</button>
+  <button role="tab" data-tab="write"><b>②</b> 손글씨 입력 <span id="badgeDone" class="badge"></span></button>
+  <button role="tab" data-tab="ai"><b>③</b> AI 설정 <span class="opt">선택</span></button>
+  <button role="tab" data-tab="build"><b>④</b> 폰트 만들기</button>
+</nav>
+
+<main>
+<!-- ① 글자 선택 -->
+<section id="tab-sets" class="panel on">
+  <h2>어떤 글자를 쓸까요?</h2>
+  <p class="lead">여러 세트를 함께 고를 수 있습니다. <b>한글 기본 자모 24자</b>만 써도 한글 11,172자가 자동으로 조합되고, 음절을 직접 쓰면 그 글자는 직접 쓴 모양이 우선 적용됩니다.</p>
+  <div id="setList" class="sets"></div>
+  <div class="card">
+    <label for="customChars"><b>직접 입력</b> — 원하는 글자·문장을 자유롭게 넣으세요 (중복·공백은 자동 정리)</label>
+    <textarea id="customChars" rows="3" placeholder="예) 홍길동 사랑해 고마워요 ♥ Happy Birthday 2026"></textarea>
+  </div>
+  <div class="bar"><span id="setSummary"></span><button class="primary" data-go="write">다음: 손글씨 입력 →</button></div>
+</section>
+
+<!-- ② 손글씨 입력 -->
+<section id="tab-write" class="panel">
+  <div class="seg">
+    <button data-sub="draw" class="on">직접 쓰기 (마우스·펜·터치)</button>
+    <button data-sub="photo">사진·스캔으로 가져오기</button>
+  </div>
+
+  <div id="sub-draw" class="sub on">
+    <div class="writer">
+      <div class="padwrap">
+        <div class="padhead"><span id="curChar" class="curchar"></span><span id="curInfo"></span></div>
+        <canvas id="pad" width="640" height="640" aria-label="글자 쓰기 영역"></canvas>
+        <div class="padbtns">
+          <button id="btnPrev">◀ 이전</button>
+          <button id="btnUndo" title="획 되돌리기 (Ctrl+Z)">되돌리기</button>
+          <button id="btnClear">지우기</button>
+          <button id="btnNext" class="primary">다음 ▶</button>
+        </div>
+        <label class="chk"><input type="checkbox" id="chkGhost" checked> 참고 글자 흐리게 표시</label>
+        <label class="rng">펜 굵기 <input type="range" id="penW" min="30" max="120" step="2"><output id="penWOut"></output></label>
+      </div>
+      <div class="gridwrap">
+        <div class="bar"><span id="progress"></span>
+          <span><button id="btnNextEmpty">안 쓴 글자로 이동</button> <button id="btnReview" title="AI가 잘못 쓴 글자를 찾아 줍니다">AI 검수</button></span></div>
+        <div id="reviewMsg" class="note" hidden></div>
+        <div id="grid" class="grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="sub-photo" class="sub">
+    <p class="lead">흰 종이에 진한 펜으로 글자를 <b>띄엄띄엄</b> 쓰고 찍어 올리세요. 글자 영역을 자동으로 나눈 뒤, 어떤 글자인지 직접 입력하거나 <b>AI로 인식</b>할 수 있습니다.</p>
+    <div class="photo">
+      <div class="photoL">
+        <label class="drop" id="drop">📷 이미지 선택 또는 끌어다 놓기<input id="filePhoto" type="file" accept="image/*" hidden></label>
+        <div class="row"><label>나누는 방식 <select id="segMode"><option value="auto">자동 (빈 공간 기준)</option><option value="grid">격자 (칸 수 지정)</option></select></label>
+          <span id="gridOpts" hidden>행 <input id="gRows" type="number" min="1" max="40" value="3"> 열 <input id="gCols" type="number" min="1" max="40" value="8"></span></div>
+        <label class="rng">글자 진하기 기준 <input type="range" id="thr" min="-80" max="80" value="0"></label>
+        <label class="rng" id="gapRow">글자 간격 민감도 <input type="range" id="gap" min="2" max="80" value="20"></label>
+        <label for="photoText"><b>인식된 칸의 글자를 순서대로</b> <span id="photoCount" class="muted"></span></label>
+        <textarea id="photoText" rows="3" placeholder="예) 가나다라마바사 (공백은 무시됩니다)"></textarea>
+        <div class="row"><button id="btnRecognize">✨ AI로 글자 인식</button><button id="btnApplyPhoto" class="primary">글자 적용</button></div>
+        <div id="photoMsg" class="note" hidden></div>
+      </div>
+      <div class="photoR"><canvas id="photoCanvas"></canvas><p id="photoEmpty" class="muted">이미지를 올리면 여기에 글자 칸이 번호와 함께 표시됩니다.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ③ AI 설정 -->
+<section id="tab-ai" class="panel">
+  <h2>AI 연결 <span class="opt">선택 사항</span></h2>
+  <p class="lead">AI는 <b>사진 속 손글씨 인식</b>과 <b>잘못 쓴 글자 검수</b>에 쓰입니다. 직접 쓰기와 폰트 생성은 AI 없이도 모두 동작합니다.</p>
+  <div class="card form">
+    <label>제공자 <select id="aiProvider"></select></label>
+    <label id="rowKey">API 키 <input id="aiKey" type="password" autocomplete="off" spellcheck="false"></label>
+    <label id="rowBase">서버 주소 (Base URL) <input id="aiBase" type="url" spellcheck="false"></label>
+    <label>모델 <span class="inline"><input id="aiModel" list="aiModels" spellcheck="false"><datalist id="aiModels"></datalist><button id="btnModels">모델 목록</button></span></label>
+    <label class="chk"><input type="checkbox" id="aiRemember"> 이 브라우저에 키 저장 (공용 PC에서는 끄세요)</label>
+    <div class="row"><button id="btnAiTest" class="primary">연결 테스트</button><span id="aiStatus" class="muted"></span></div>
+  </div>
+  <div id="aiHelp" class="note"></div>
+  <p class="muted small">API 키는 서버로 보내지 않고, 선택한 AI 제공자의 API로만 브라우저에서 직접 전송됩니다. 글자 이미지도 해당 제공자에게만 전달됩니다.</p>
+</section>
+
+<!-- ④ 폰트 만들기 -->
+<section id="tab-build" class="panel">
+  <h2>폰트 만들기</h2>
+  <div class="buildgrid">
+    <div class="card form">
+      <label>폰트 이름 (영문) <input id="fName" maxlength="40" placeholder="My Handwriting"></label>
+      <label>폰트 이름 (한글) <input id="fNameKo" maxlength="30" placeholder="내 손글씨"></label>
+      <label>만든 사람 <input id="fDesigner" maxlength="60" placeholder="선택"></label>
+      <fieldset><legend>사용할 곳 <span class="muted">(여러 개 선택 가능)</span></legend>
+        <label class="chk"><input type="checkbox" name="target" value="windows"> <b>Windows</b> 시스템 글꼴</label>
+        <label class="chk"><input type="checkbox" name="target" value="word"> <b>MS Word</b> (문서에 글꼴 포함 허용)</label>
+        <label class="chk"><input type="checkbox" name="target" value="hwp"> <b>한글(HWP)</b> (한글 이름·완성형 코드페이지)</label>
+        <label class="chk"><input type="checkbox" name="target" value="web"> <b>웹</b> (@font-face CSS)</label>
+      </fieldset>
+      <fieldset><legend>파일 형식 <span class="muted">(여러 개 선택 가능)</span></legend>
+        <label class="chk"><input type="checkbox" name="format" value="ttf"> <b>TTF</b> — Windows·Word·한글 권장</label>
+        <label class="chk"><input type="checkbox" name="format" value="otf"> <b>OTF</b> — OpenType(CFF)</label>
+        <label class="chk"><input type="checkbox" name="format" value="woff"> <b>WOFF</b> — 웹용 압축</label>
+      </fieldset>
+      <fieldset><legend>한글 범위</legend>
+        <label class="chk"><input type="radio" name="hangul" value="ks2350"> 자주 쓰는 2,350자 자동 조합 <span class="muted">(권장)</span></label>
+        <label class="chk"><input type="radio" name="hangul" value="all"> 전체 11,172자 자동 조합 <span class="muted">(파일이 크고 오래 걸림)</span></label>
+        <label class="chk"><input type="radio" name="hangul" value="written"> 직접 쓴 글자만</label>
+      </fieldset>
+      <div id="buildWarn" class="note warn" hidden></div>
+      <button id="btnBuild" class="primary big">폰트 생성</button>
+      <progress id="buildProg" max="1" value="0" hidden></progress>
+      <div id="buildMsg" class="muted"></div>
+    </div>
+    <div id="result" class="card" hidden>
+      <h3>미리보기</h3>
+      <textarea id="preview" rows="5" spellcheck="false"></textarea>
+      <label class="rng">크기 <input type="range" id="prevSize" min="16" max="96" value="40"></label>
+      <h3>다운로드</h3>
+      <div id="files" class="files"></div>
+      <button id="btnZip" class="primary big">전체 ZIP 받기 (폰트 + 설치 안내)</button>
+      <div id="stats" class="muted small"></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>폰트는 모두 이 브라우저 안에서 만들어지며 손글씨는 어디에도 업로드되지 않습니다 (AI 기능을 쓸 때만 선택한 제공자에게 이미지 전송). · <a href="https://github.com/samcho93/handwriting-font-maker" id="repoLink">GitHub</a></footer>
+<div id="toast" class="toast" hidden></div>
+
+<script src="vendor/opentype.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

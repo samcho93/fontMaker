@@ -1,0 +1,12 @@
+{
+  "name": "handwriting-font-maker",
+  "version": "1.0.0",
+  "description": "손글씨를 Word·Windows·한글(HWP)용 폰트(TTF/OTF/WOFF)로 만드는 웹 앱",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/smoke.mjs"
+  },
+  "engines": { "node": ">=18" }
+}
