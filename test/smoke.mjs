@@ -54,8 +54,12 @@ assert(String.fromCharCode(...otf.slice(0, 4)) === 'OTTO', 'OTF 헤더');
 assert(String.fromCharCode(...woff.slice(0, 4)) === 'wOFF', 'WOFF 헤더');
 const back = opentype.parse(ttf.buffer);
 assert(back.charToGlyph('가').advanceWidth === 1000 && back.charToGlyph('A').path.commands.length > 8, 'opentype.js로 TTF 재파싱');
+// 글자 수가 많아도 OTF cmap이 깨지지 않는지 (11,172자)
+const many = Array.from({ length: 11172 }, (_, i) => ({ unicode: 0xac00 + i, advanceWidth: 1000, contours: [sq(100, 0, 900, 800)] }));
+const bigO = buildOTF({ ...meta, glyphs: [...glyphs.slice(0, 3), ...many] }, opentype), bigT = buildTTF({ ...meta, glyphs: [...glyphs.slice(0, 3), ...many] });
+assert(opentype.parse(bigO.buffer).charToGlyphIndex('힣') === 11175 && opentype.parse(bigT.buffer).charToGlyphIndex('힣') === 11175, '11,172자 TTF/OTF cmap');
 const zip = makeZip([{ name: '폰트/a.ttf', data: ttf }, { name: 'README.txt', data: '안내' }]);
 mkdirSync(new URL('../out/', import.meta.url), { recursive: true });
-for (const [n, d] of [['smoke.ttf', ttf], ['smoke.otf', otf], ['smoke.woff', woff], ['smoke-otf.woff', woffO], ['smoke.zip', zip]])
+for (const [n, d] of [['big.otf', bigO], ['smoke.ttf', ttf], ['smoke.otf', otf], ['smoke.woff', woff], ['smoke-otf.woff', woffO], ['smoke.zip', zip]])
   writeFileSync(new URL('../out/' + n, import.meta.url), d);
 console.log('모든 테스트 통과 → out/');

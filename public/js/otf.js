@@ -1,6 +1,6 @@
 // OTF(CFF) 출력 — opentype.js(vendor) 사용
 import { contourToPath } from './trace.js';
-import { psName } from './ttf.js';
+import { psName, makeCmap, replaceTable } from './ttf.js';
 
 export function buildOTF(opts, opentype = globalThis.opentype) {
   if (!opentype) throw new Error('opentype.js를 불러오지 못했습니다.');
@@ -37,5 +37,6 @@ export function buildOTF(opts, opentype = globalThis.opentype) {
     sTypoAscender: 880, sTypoDescender: -120,
     usWinAscent: Math.ceil(yMax), usWinDescent: Math.ceil(-yMin),
   });
-  return new Uint8Array(font.toArrayBuffer());
+  // opentype.js의 cmap은 글자마다 구간을 하나씩 써서 글자가 많으면 64KB 한도를 넘는다 → 병합된 cmap으로 교체
+  return replaceTable(new Uint8Array(font.toArrayBuffer()), 'cmap', makeCmap(src.map(g => g.unicode)));
 }

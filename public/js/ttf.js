@@ -94,6 +94,57 @@ const NOTDEF = [
   [{ x: 140, y: 60, on: true }, { x: 460, y: 60, on: true }, { x: 460, y: 640, on: true }, { x: 140, y: 640, on: true }],
 ];
 
+/** 정렬된 유니코드 목록(글리프 ID = 인덱스 + 1) → cmap 테이블 (format 4, 연속 구간 병합) */
+export function makeCmap(unicodes) {
+  const segs = [];
+  unicodes.forEach((u, i) => {
+    const gid = i + 1, l = segs[segs.length - 1];
+    if (l && l.end + 1 === u) l.end = u;
+    else segs.push({ start: u, end: u, gid });
+  });
+  segs.push({ start: 0xffff, end: 0xffff, gid: 0, last: true });
+  const sc = segs.length, es = Math.floor(Math.log2(sc)), sr = 2 * (1 << es);
+  if (16 + sc * 8 > 65535) throw new Error('글자가 너무 흩어져 있어 cmap 테이블을 만들 수 없습니다.');
+  const sub = new Buf(16 + sc * 8);
+  sub.u16(4).u16(16 + sc * 8).u16(0).u16(sc * 2).u16(sr).u16(es).u16(sc * 2 - sr);
+  for (const s of segs) sub.u16(s.end);
+  sub.u16(0);
+  for (const s of segs) sub.u16(s.start);
+  for (const s of segs) sub.u16(s.last ? 1 : (s.gid - s.start) & 0xffff);
+  for (const s of segs) sub.u16(0);
+  const cmap = new Buf(sub.p + 20);
+  cmap.u16(0).u16(2).u16(0).u16(3).u32(20).u16(3).u16(1).u32(20).bytes(sub.done());
+  return cmap.done();
+}
+
+/** 테이블 목록 [[tag, bytes]] → sfnt 파일 (디렉터리·체크섬 계산) */
+export function assembleSfnt(flavor, tables) {
+  tables = [...tables].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  const nt = tables.length, e2 = Math.floor(Math.log2(nt)), s2 = 16 * (1 << e2);
+  const out = new Buf(tables.reduce((n, t) => n + t[1].length + 4, 12 + nt * 16));
+  out.u32(flavor).u16(nt).u16(s2).u16(e2).u16(nt * 16 - s2);
+  let off = 12 + nt * 16, headOff = 0;
+  for (const [tag, data] of tables) {
+    if (tag === 'head') { headOff = off; new DataView(data.buffer, data.byteOffset).setUint32(8, 0); }
+    out.tag(tag).u32(checksum(data)).u32(off).u32(data.length);
+    off += (data.length + 3) & ~3;
+  }
+  for (const [, data] of tables) out.bytes(data).pad4();
+  const bytes = out.done();
+  new DataView(bytes.buffer).setUint32(headOff + 8, (0xb1b0afba - checksum(bytes)) >>> 0);
+  return bytes;
+}
+
+/** sfnt 파일의 테이블 하나를 교체 */
+export function replaceTable(sfnt, tag, data) {
+  const dv = new DataView(sfnt.buffer, sfnt.byteOffset, sfnt.byteLength), nt = dv.getUint16(4), tables = [];
+  for (let i = 0; i < nt; i++) {
+    const o = 12 + i * 16, t = String.fromCharCode(sfnt[o], sfnt[o + 1], sfnt[o + 2], sfnt[o + 3]);
+    tables.push([t, t === tag ? data : sfnt.slice(dv.getUint32(o + 8), dv.getUint32(o + 8) + dv.getUint32(o + 12))]);
+  }
+  return assembleSfnt(dv.getUint32(0), tables);
+}
+
 export function psName(s) {
   return (s || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 40) || 'MyHandwriting';
 }
@@ -141,25 +192,7 @@ export function buildTTF(opts) {
   const asc = opts.ascender ?? 880, desc = opts.descender ?? -120;
   const winAsc = Math.max(asc, yMax), winDesc = Math.max(-desc, -yMin);
 
-  // cmap (format 4)
-  const segs = [];
-  for (let gid = 1; gid < n; gid++) {
-    const u = glyphs[gid].unicode, l = segs[segs.length - 1];
-    if (l && l.end + 1 === u && l.gid + (l.end - l.start) + 1 === gid) l.end = u;
-    else segs.push({ start: u, end: u, gid });
-  }
-  segs.push({ start: 0xffff, end: 0xffff, gid: 0, last: true });
-  const sc = segs.length, es = Math.floor(Math.log2(sc)), sr = 2 * (1 << es);
-  const sub = new Buf(16 + sc * 8);
-  sub.u16(4).u16(16 + sc * 8).u16(0).u16(sc * 2).u16(sr).u16(es).u16(sc * 2 - sr);
-  for (const s of segs) sub.u16(s.end);
-  sub.u16(0);
-  for (const s of segs) sub.u16(s.start);
-  for (const s of segs) sub.u16(s.last ? 1 : (s.gid - s.start) & 0xffff);
-  for (const s of segs) sub.u16(0);
-  if (sub.p > 65535) throw new Error('cmap 테이블이 너무 큽니다.');
-  const cmap = new Buf(sub.p + 20);
-  cmap.u16(0).u16(2).u16(0).u16(3).u32(20).u16(3).u16(1).u32(20).bytes(sub.done());
+  const cmap = makeCmap(src.map(g => g.unicode));
 
   // head
   const now = Math.floor(Date.now() / 1000) + 2082844800;
@@ -215,20 +248,8 @@ export function buildTTF(opts) {
   gasp.u16(1).u16(1).u16(0xffff).u16(0x000a);
 
   const tables = [
-    ['OS/2', os2.done()], ['cmap', cmap.done()], ['gasp', gasp.done()], ['glyf', glyf.done()], ['head', head.done()],
+    ['OS/2', os2.done()], ['cmap', cmap], ['gasp', gasp.done()], ['glyf', glyf.done()], ['head', head.done()],
     ['hhea', hhea.done()], ['hmtx', hmtx.done()], ['loca', loca.done()], ['maxp', maxp.done()], ['name', name.done()], ['post', post.done()],
   ];
-  const nt = tables.length, e2 = Math.floor(Math.log2(nt)), s2 = 16 * (1 << e2);
-  const out = new Buf(glyf.p + 65536);
-  out.u32(0x00010000).u16(nt).u16(s2).u16(e2).u16(nt * 16 - s2);
-  let off = 12 + nt * 16, headOff = 0;
-  for (const [tag, data] of tables) {
-    out.tag(tag).u32(checksum(data)).u32(off).u32(data.length);
-    if (tag === 'head') headOff = off;
-    off += (data.length + 3) & ~3;
-  }
-  for (const [, data] of tables) out.bytes(data).pad4();
-  const bytes = out.done();
-  new DataView(bytes.buffer).setUint32(headOff + 8, (0xb1b0afba - checksum(bytes)) >>> 0);
-  return bytes;
+  return assembleSfnt(0x00010000, tables);
 }
