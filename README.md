@@ -3,7 +3,7 @@
 내 손글씨를 **Word · Windows · 한글(HWP)** 에서 쓸 수 있는 폰트(TTF / OTF / WOFF)로 만들어 주는 웹 앱입니다.
 폰트는 전부 브라우저 안에서 만들어지며, 손글씨는 어디에도 업로드되지 않습니다.
 
-**바로 쓰기 → https://samcho93.github.io/handwriting-font-maker/**
+**바로 쓰기 → https://samcho93.github.io/fontMaker/**
 
 ## 기능
 
@@ -36,8 +36,8 @@ API 키는 브라우저에서 해당 제공자에게만 직접 전송됩니다. 
 Node.js 18 이상만 있으면 됩니다 (설치할 패키지 없음).
 
 ```bash
-git clone https://github.com/samcho93/handwriting-font-maker.git
-cd handwriting-font-maker
+git clone https://github.com/samcho93/fontMaker.git
+cd fontMaker
 npm start            # → http://localhost:8787
 ```
 
